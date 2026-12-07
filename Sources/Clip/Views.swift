@@ -68,6 +68,7 @@ struct ClipRoot: View {
             case .settings: SettingsView(controller: controller, history: history)
             case .editor: editor
             case .confirm: confirmation
+            case .feedback: feedback
             }
         }
         .padding(16)
@@ -83,6 +84,23 @@ struct ClipRoot: View {
                 DispatchQueue.main.async { controller.resize() }
             }
         }
+    }
+
+    private var feedback: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label(controller.feedback, systemImage: "info.circle")
+                .font(.system(size: 13))
+                .fixedSize(horizontal: false, vertical: true)
+            if controller.accessibilityFeedback {
+                Button(tr("Open System Settings", "Открыть Системные настройки")) {
+                    controller.openAccessibilitySettings()
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background { Shell(shape: RoundedRectangle(cornerRadius: 23)) }
     }
 
     private var editor: some View {
@@ -572,7 +590,7 @@ private struct SettingsView: View {
             }
             Spacer(minLength: 0)
             HStack {
-                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1")")
+                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.2")")
                 Spacer()
                 if let address = Bundle.main.object(forInfoDictionaryKey: "ClipRepository") as? String,
                    let url = URL(string: address) {

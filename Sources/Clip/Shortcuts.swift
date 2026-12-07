@@ -7,9 +7,16 @@ struct Shortcut: Codable, Equatable {
     var label: String
 
     static let history = Shortcut(key: UInt32(kVK_ANSI_V), modifiers: UInt32(cmdKey | shiftKey), label: "⇧⌘V")
-    static let radial = Shortcut(key: UInt32(kVK_ANSI_V), modifiers: UInt32(optionKey | shiftKey), label: "⇧⌥V")
+    static let radial = Shortcut(key: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥V")
 
-    static let radialAlternate = Shortcut(key: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧V")
+    static func loadRadial(from defaults: UserDefaults = Preferences.defaults) -> Self {
+        guard let data = defaults.data(forKey: "radialShortcut"),
+              let saved = try? JSONDecoder().decode(Self.self, from: data) else { return .radial }
+        // The old automatic fallback was never persisted. Preserve explicitly saved custom bindings.
+        guard saved.key == UInt32(kVK_ANSI_V), saved.modifiers == UInt32(optionKey | shiftKey) else { return saved }
+        defaults.set(try? JSONEncoder().encode(Self.radial), forKey: "radialShortcut")
+        return .radial
+    }
 
     init(key: UInt32, modifiers: UInt32, label: String) {
         self.key = key
@@ -40,16 +47,20 @@ struct Shortcut: Codable, Equatable {
 
 @MainActor
 final class HotKeys {
+    private let target = GetEventDispatcherTarget()
     private var handler: EventHandlerRef?
     private var handlerStatus: OSStatus = OSStatus(eventInternalErr)
     private var keys: [UInt32: (shortcut: Shortcut, reference: EventHotKeyRef)] = [:]
     private let action: (UInt32) -> Void
+    private var held = Set<UInt32>()
 
     init(action: @escaping (UInt32) -> Void) {
         self.action = action
-        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        handlerStatus = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
-            guard let context else { return OSStatus(eventNotHandledErr) }
+        var events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
+        handlerStatus = InstallEventHandler(target, { _, event, context in
+            guard let context, let event else { return OSStatus(eventNotHandledErr) }
             var key = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                            EventParamType(typeEventHotKeyID), nil,
@@ -57,9 +68,20 @@ final class HotKeys {
             guard status == noErr, key.signature == 0x434C4950 else { return OSStatus(eventNotHandledErr) }
             let owner = Unmanaged<HotKeys>.fromOpaque(context).takeUnretainedValue()
             let id = key.id
-            MainActor.assumeIsolated { owner.action(id) }
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            MainActor.assumeIsolated { owner.receive(id, pressed: pressed) }
             return noErr
-        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        }, events.count, &events, Unmanaged.passUnretained(self).toOpaque(), &handler)
+    }
+
+    private func receive(_ id: UInt32, pressed: Bool) {
+        guard pressed else {
+            held.remove(id)
+            return
+        }
+        guard held.insert(id).inserted else { return }
+        ClipDiagnostics.event("HOTKEY_RECEIVED", "id=\(id)")
+        DispatchQueue.main.async { [weak self] in self?.action(id) }
     }
 
     func register(_ shortcut: Shortcut, id: UInt32) -> OSStatus {
@@ -69,9 +91,10 @@ final class HotKeys {
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(shortcut.key, shortcut.modifiers,
                                          EventHotKeyID(signature: 0x434C4950, id: id),
-                                         GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &reference)
+                                         target, UInt32(kEventHotKeyExclusive), &reference)
         guard status == noErr else { return status }
         guard let reference else { return OSStatus(eventInternalErr) }
+        held.remove(id)
         if let old = keys.updateValue((shortcut, reference), forKey: id) {
             UnregisterEventHotKey(old.reference)
         }

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import OSLog
 import ServiceManagement
 import SwiftUI
 
@@ -21,7 +22,16 @@ final class ClipPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-enum Surface { case history, radial, settings, editor, confirm }
+enum Surface { case history, radial, settings, editor, confirm, feedback }
+
+enum ClipDiagnostics {
+    private static let logger = Logger(subsystem: "io.github.maksim231203.clip", category: "interaction")
+
+    // Callers supply only fixed reason codes, numeric IDs and panel geometry.
+    static func event(_ name: String, _ detail: String = "") {
+        logger.notice("\(name, privacy: .public) \(detail, privacy: .public)")
+    }
+}
 
 /// A paste target captured before the nonactivating panel takes keyboard focus.
 @MainActor
@@ -30,58 +40,91 @@ private struct PasteDestination {
     let element: AXUIElement
     let window: AXUIElement
     private let appElement: AXUIElement
-    private let selectionRange: CFTypeRef?
+    enum FocusState { case waiting, verified, changed }
 
     init?() {
-        guard AXIsProcessTrusted(), let application = NSWorkspace.shared.frontmostApplication,
-              application.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        guard let application = NSWorkspace.shared.frontmostApplication,
+              application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            ClipDiagnostics.event("TARGET_NOT_FOUND", "reason=no_previous_application")
+            return nil
+        }
         let appElement = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(appElement, 0.15)
-        guard let window = Self.elementAttribute(appElement, kAXFocusedWindowAttribute),
-              let element = Self.elementAttribute(appElement, kAXFocusedUIElementAttribute),
-              Self.isEditable(element) else { return nil }
+        AXUIElementSetMessagingTimeout(appElement, 0.06)
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.06)
+        guard let element = Self.elementAttribute(appElement, kAXFocusedUIElementAttribute)
+                ?? Self.elementAttribute(system, kAXFocusedUIElementAttribute) else {
+            ClipDiagnostics.event("TARGET_NOT_FOUND", "reason=no_focused_element")
+            return nil
+        }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, pid == application.processIdentifier,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
-        if let elementWindow = Self.elementAttribute(element, kAXWindowAttribute), !CFEqual(window, elementWindow) { return nil }
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+            ClipDiagnostics.event("TARGET_NOT_FOUND", "reason=application_changed")
+            return nil
+        }
+        guard Self.isEditable(element) else {
+            ClipDiagnostics.event("TARGET_NOT_FOUND", "reason=field_not_editable")
+            return nil
+        }
+        let windowFromApp = Self.elementAttribute(appElement, kAXFocusedWindowAttribute)
+        let windowFromField = Self.windowOf(element)
+        guard let window = windowFromApp ?? windowFromField else {
+            ClipDiagnostics.event("TARGET_NOT_FOUND", "reason=no_window")
+            return nil
+        }
+        if let windowFromField, !CFEqual(window, windowFromField) {
+            ClipDiagnostics.event("TARGET_NOT_FOUND", "reason=window_mismatch")
+            return nil
+        }
         self.application = application
         self.element = element
         self.window = window
         self.appElement = appElement
-        selectionRange = Self.attribute(element, kAXSelectedTextRangeAttribute)
     }
 
     var pid: pid_t { application.processIdentifier }
 
-    func restore() -> Bool {
-        guard !application.isTerminated, AXIsProcessTrusted(), isOriginalWindowFocused else { return false }
-        let focused = Self.elementAttribute(appElement, kAXFocusedUIElementAttribute)
-        // Never replace a different field that is already focused in the original window.
-        if let focused, !CFEqual(focused, element) { return false }
-        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return false }
+    func restoreIfNeeded() -> Bool {
+        guard !application.isTerminated else { return false }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if front == pid { return true }
-        guard front == ProcessInfo.processInfo.processIdentifier else { return false }
-        return application.activate()
+        guard front == nil || front == ProcessInfo.processInfo.processIdentifier else { return false }
+        application.activate()
+        return true
     }
 
-    func hasVerifiedFocus() -> Bool {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              isOriginalWindowFocused else { return false }
-        if Self.elementAttribute(appElement, kAXFocusedUIElementAttribute) == nil {
-            AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    func focusState() -> FocusState {
+        guard !application.isTerminated else { return .changed }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard front == pid else {
+            return front == nil || front == ProcessInfo.processInfo.processIdentifier ? .waiting : .changed
         }
-        guard let focused = Self.elementAttribute(appElement, kAXFocusedUIElementAttribute),
-              CFEqual(focused, element), Self.isEditable(element) else { return false }
-        if let selectionRange {
-            guard let current = Self.attribute(element, kAXSelectedTextRangeAttribute),
-                  CFEqual(current, selectionRange) else { return false }
+        let focusedWindow = Self.elementAttribute(appElement, kAXFocusedWindowAttribute)
+        if let focusedWindow, !CFEqual(window, focusedWindow) { return .changed }
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.06)
+        guard let focused = Self.elementAttribute(appElement, kAXFocusedUIElementAttribute)
+                ?? Self.elementAttribute(system, kAXFocusedUIElementAttribute) else {
+            if focusedWindow != nil {
+                AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            }
+            return .waiting
         }
-        return isOriginalWindowFocused && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        guard CFEqual(focused, element) else { return .waiting }
+        if let elementWindow = Self.windowOf(focused) {
+            guard CFEqual(window, elementWindow) else { return .changed }
+        } else if focusedWindow == nil {
+            return .waiting
+        }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier == pid ? .verified : .changed
     }
 
-    private var isOriginalWindowFocused: Bool {
-        guard let focused = Self.elementAttribute(appElement, kAXFocusedWindowAttribute) else { return false }
-        return CFEqual(focused, window)
+    private static func windowOf(_ element: AXUIElement) -> AXUIElement? {
+        if let window = elementAttribute(element, kAXWindowAttribute) { return window }
+        guard let top = elementAttribute(element, kAXTopLevelUIElementAttribute),
+              attribute(top, kAXRoleAttribute) as? String == kAXWindowRole else { return nil }
+        return top
     }
 
     private static func isEditable(_ element: AXUIElement) -> Bool {
@@ -89,8 +132,9 @@ private struct PasteDestination {
         let subrole = attribute(element, kAXSubroleAttribute) as? String
         guard subrole != kAXSecureTextFieldSubrole, role != kAXSecureTextFieldSubrole else { return false }
         if let editable = attribute(element, kAXIsEditableAttribute) as? Bool { return editable }
-        guard role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole else { return false }
-        return isSettable(element, kAXValueAttribute) || isSettable(element, kAXSelectedTextAttribute)
+        if isSettable(element, kAXSelectedTextAttribute) { return true }
+        return (role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole)
+            && isSettable(element, kAXValueAttribute)
     }
 
     private static func isSettable(_ element: AXUIElement, _ name: String) -> Bool {
@@ -124,7 +168,9 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var notice = ""
     @Published var language = Preferences.defaults.string(forKey: "language") ?? "system"
     @Published var historyShortcut = Shortcut.load("historyShortcut", fallback: .history)
-    @Published var radialShortcut = Shortcut.load("radialShortcut", fallback: .radial)
+    @Published var radialShortcut = Shortcut.loadRadial()
+    @Published private(set) var accessibilityFeedback = false
+    @Published private(set) var feedback = ""
     @Published var loginStatus = SMAppService.mainApp.status
 
     private var editedID: UUID?
@@ -191,11 +237,16 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
             return self.handle(event)
         }
         history.start()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        ClipDiagnostics.event("STARTUP", "version=\(version) axTrusted=\(AXIsProcessTrusted())")
     }
 
     @objc private func statusClicked() {
-        if NSApp.currentEvent?.type == .rightMouseUp {
-            statusMenuDestination = shown ? pasteDestination : PasteDestination()
+        let event = NSApp.currentEvent
+        if (event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true),
+           let button = statusItem.button {
+            ClipDiagnostics.event("STATUS_MENU_OPEN")
+            statusMenuDestination = shown && surface != .feedback ? pasteDestination : captureDestination()
             let menu = NSMenu()
             let actions: [(String, Selector, String)] = [
                 (tr("History", "История"), #selector(menuHistory), ""),
@@ -208,9 +259,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
                 let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
                 item.target = self
             }
-            statusItem.menu = menu
-            statusItem.button?.performClick(nil)
-            statusItem.menu = nil
+            menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY), in: button)
             statusMenuDestination = nil
         } else {
             toggle(.history)
@@ -218,14 +267,17 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc private func menuHistory() { showAfterMenu(.history) }
-    @objc private func menuRadial() { showAfterMenu(.radial) }
+    @objc private func menuRadial() {
+        ClipDiagnostics.event("RADIAL_MENU_SELECTED")
+        showAfterMenu(.radial)
+    }
 
     private func showAfterMenu(_ mode: Surface) {
         let destination = statusMenuDestination
         // AppKit still owns menu tracking while the action is dispatched.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let wasShown = self.shown
+            let wasShown = self.shown && self.surface != .feedback
             self.show(mode, captureDestination: false)
             if !wasShown { self.pasteDestination = destination }
         }
@@ -235,11 +287,15 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
     func toggle(_ mode: Surface) {
+        if mode == .radial { ClipDiagnostics.event("RADIAL_TOGGLE", "alreadyShown=\(shown && surface == .radial)") }
         if shown && surface == mode { hide() } else { show(mode) }
     }
 
     func show(_ mode: Surface, preserveSelection: Bool = false, captureDestination: Bool = true) {
-        if !shown, captureDestination { pasteDestination = PasteDestination() }
+        if mode == .radial { ClipDiagnostics.event("RADIAL_SHOW") }
+        if (!shown || surface == .feedback), captureDestination, mode == .history || mode == .radial {
+            pasteDestination = self.captureDestination()
+        }
         if !shown || (!preserveSelection && (mode == .radial || mode == .history)) {
             let pointer = NSEvent.mouseLocation
             visibleScreen = (NSScreen.screens.first { $0.frame.contains(pointer) } ?? panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
@@ -262,7 +318,11 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
             installOutsideMonitor()
         }
         panel.orderFrontRegardless()
-        panel.makeKey()
+        if mode != .feedback { panel.makeKey() }
+        if mode == .radial {
+            let frame = panel.frame
+            ClipDiagnostics.event("RADIAL_OPENED", "visible=\(panel.isVisible) key=\(panel.isKeyWindow) x=\(Int(frame.minX)) y=\(Int(frame.minY)) width=\(Int(frame.width)) height=\(Int(frame.height))")
+        }
     }
 
     func resize() {
@@ -273,6 +333,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
         case .editor: size = NSSize(width: 432, height: 300)
         case .settings: size = NSSize(width: 462, height: 548)
         case .confirm: size = NSSize(width: 412, height: 206)
+        case .feedback: size = NSSize(width: 432, height: accessibilityFeedback ? 150 : 103)
         }
         let margin: CGFloat = 4
         let x = min(max(anchor.x - size.width / 2, visibleScreen.minX + margin), visibleScreen.maxX - size.width - margin)
@@ -283,6 +344,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
 
     func hide(immediately: Bool = false) {
         guard shown else { return }
+        if surface == .radial { ClipDiagnostics.event("RADIAL_HIDDEN") }
         visibilityGeneration += 1
         let generation = visibilityGeneration
         shown = false
@@ -313,6 +375,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
         let location = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
         if panel.frame.contains(location) { return }
         if let statusWindow = statusItem.button?.window, statusWindow.frame.contains(location) { return }
+        if surface == .radial { ClipDiagnostics.event("RADIAL_DISMISS", "reason=outside_click") }
         hide()
     }
 
@@ -382,26 +445,121 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
         selection = entries[index].id
     }
 
+    private func captureDestination() -> PasteDestination? {
+        guard AXIsProcessTrusted() else {
+            ClipDiagnostics.event("ACCESSIBILITY_DENIED", "stage=capture")
+            return nil
+        }
+        let target = PasteDestination()
+        if target != nil { ClipDiagnostics.event("TARGET_CAPTURED") }
+        return target
+    }
+
     func paste(_ entry: ClipEntry) {
         guard shown else { return }
+        ClipDiagnostics.event("PASTE_REQUESTED")
         guard history.write(entry) else {
-            notice = tr("Could not copy this item.", "Не удалось скопировать запись.")
+            showFeedback(tr("Couldn't copy the item.", "Не удалось скопировать запись."))
             return
         }
         let clipboardChange = NSPasteboard.general.changeCount
         let destination = pasteDestination
-        hide(immediately: destination != nil)
-        guard let destination, destination.restore() else { return }
+        hide(immediately: true)
+        guard AXIsProcessTrusted() else {
+            ClipDiagnostics.event("ACCESSIBILITY_DENIED", "stage=paste")
+            copyOnly("accessibility", needsAccessibility: true)
+            return
+        }
+        guard let destination else {
+            copyOnly("no_target")
+            return
+        }
+        guard destination.restoreIfNeeded() else {
+            ClipDiagnostics.event("FOCUS_RESTORE_FAILED", "reason=application_changed")
+            copyOnly("application_changed")
+            return
+        }
+        waitForPasteFocus(destination, clipboardChange: clipboardChange, generation: visibilityGeneration,
+                          deadline: ProcessInfo.processInfo.systemUptime + 0.5)
+    }
+
+    private func waitForPasteFocus(_ destination: PasteDestination, clipboardChange: Int,
+                                   generation: Int, deadline: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
+            guard let self, self.visibilityGeneration == generation else { return }
+            guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
+                ClipDiagnostics.event("ACCESSIBILITY_DENIED", "stage=restore")
+                self.copyOnly("accessibility", needsAccessibility: true)
+                return
+            }
+            guard NSPasteboard.general.changeCount == clipboardChange else {
+                ClipDiagnostics.event("FOCUS_RESTORE_FAILED", "reason=clipboard_changed")
+                self.copyOnly("clipboard_changed")
+                return
+            }
+            if ProcessInfo.processInfo.systemUptime < deadline {
+                switch destination.focusState() {
+                case .verified:
+                    if ProcessInfo.processInfo.systemUptime <= deadline,
+                       NSPasteboard.general.changeCount == clipboardChange, self.dispatchPaste(to: destination.pid) { return }
+                case .waiting:
+                    self.waitForPasteFocus(destination, clipboardChange: clipboardChange, generation: generation, deadline: deadline)
+                    return
+                case .changed:
+                    ClipDiagnostics.event("FOCUS_RESTORE_FAILED", "reason=window_or_application_changed")
+                    self.copyOnly("window_or_application_changed")
+                    return
+                }
+            }
+            ClipDiagnostics.event("FOCUS_RESTORE_FAILED", "reason=timeout_or_dispatch_unavailable")
+            self.copyOnly("timeout_or_dispatch_unavailable")
+        }
+    }
+
+    private func dispatchPaste(to pid: pid_t) -> Bool {
+        guard CGPreflightPostEventAccess(),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else { return false }
+        ClipDiagnostics.event("FOCUS_RESTORED")
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.postToPid(pid)
+        up.postToPid(pid)
+        ClipDiagnostics.event("PASTE_DISPATCHED")
+        return true
+    }
+
+    private func copyOnly(_ reason: String, needsAccessibility: Bool = false) {
+        ClipDiagnostics.event("COPY_ONLY", "reason=\(reason)")
+        if needsAccessibility {
+            showFeedback(tr("Copied. Allow Accessibility access to paste automatically.",
+                            "Скопировано. Разрешите «Универсальный доступ» для автовставки."),
+                         needsAccessibility: true)
+        } else if reason == "clipboard_changed" {
+            showFeedback(tr("Clipboard changed before Clip could paste.", "Буфер изменился до вставки."))
+        } else {
+            showFeedback(tr("Copied. Clip couldn't paste into the original field.",
+                            "Скопировано. Вставить в исходное поле не удалось."))
+        }
+    }
+
+    private func showFeedback(_ message: String, needsAccessibility: Bool = false) {
+        feedback = message
+        accessibilityFeedback = needsAccessibility
+        show(.feedback, captureDestination: false)
         let generation = visibilityGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) { [weak self] in
-            guard self?.visibilityGeneration == generation, destination.hasVerifiedFocus(),
-                  NSPasteboard.general.changeCount == clipboardChange,
-                  let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
-                  let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else { return }
-            down.flags = .maskCommand
-            up.flags = .maskCommand
-            down.postToPid(destination.pid)
-            up.postToPid(destination.pid)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (needsAccessibility ? 8 : 4)) { [weak self] in
+            guard let self, self.visibilityGeneration == generation else { return }
+            self.hide()
+        }
+    }
+
+    func openAccessibilitySettings() {
+        hide()
+        requestAccessibility()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -460,12 +618,8 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     private func registerShortcuts() {
         let historyStatus = hotKeys.register(historyShortcut, id: 1)
         let radialStatus = hotKeys.register(radialShortcut, id: 2)
-        if radialStatus != noErr, radialShortcut == .radial,
-           hotKeys.register(.radialAlternate, id: 2) == noErr {
-            radialShortcut = .radialAlternate
-            notice = tr("⇧⌥V is unavailable (\(radialStatus)). Use ⇧⌃⌥V or the menu bar.",
-                        "⇧⌥V недоступно (\(radialStatus)). Используйте ⇧⌃⌥V или строку меню.")
-        } else if historyStatus != noErr || radialStatus != noErr {
+        ClipDiagnostics.event("HOTKEY_REGISTRATION", "history=\(historyStatus) radial=\(radialStatus)")
+        if historyStatus != noErr || radialStatus != noErr {
             notice = tr("Shortcut registration failed (history: \(historyStatus), circular: \(radialStatus)). Choose another in Settings.",
                         "Ошибка регистрации сочетаний (история: \(historyStatus), круговое меню: \(radialStatus)). Измените их в настройках.")
         }

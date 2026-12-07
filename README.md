@@ -32,14 +32,14 @@ Click a row or press Return to paste into the original editable field. Enable au
 | Shortcut | Action |
 | --- | --- |
 | ⌘⇧V | Show or hide history |
-| ⌥⇧V | Show or hide the circular menu |
+| ⌃⌥V | Show or hide the circular menu |
 | ↑ / ↓ | Choose an item |
 | Return | Insert the selected item |
 | ⌘1–9 | Insert by position in the current list |
 | ⌘F | Focus history search |
 | Esc | Close the interface |
 
-If macOS rejects the default circular shortcut, Clip tries ⌃⌥⇧V and shows the active shortcut in Settings. You can also right-click the menu bar icon and choose Open circular menu.
+You can also right-click or Control-click the menu bar icon and choose Open circular menu. After rebuilding an ad hoc copy, check that macOS still grants Accessibility access to the copy you run.
 
 ## Build from source
 

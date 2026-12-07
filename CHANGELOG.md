@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 · 2026-12-07
+
+- Changed the default circular shortcut to ⌃⌥V and migrated the previous standard binding. The status icon opens the circular menu on right-click or Control-click.
+- Recheck focus for up to 500 ms before pasting. Verify the same application, window and editable field without requiring the same selection range.
+- Show a copy-only notice when automatic paste is unavailable, including a link to Accessibility settings when permission is missing.
+- Log shortcut, window and paste stages locally without storing clipboard contents.
+
 ## 1.0.1 · 2026-12-07
 
 - Added an explicit menu bar command to open the circular menu. Global shortcuts now report registration conflicts and try a fallback for the default circular shortcut.
