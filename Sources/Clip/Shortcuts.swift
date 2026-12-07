@@ -9,6 +9,8 @@ struct Shortcut: Codable, Equatable {
     static let history = Shortcut(key: UInt32(kVK_ANSI_V), modifiers: UInt32(cmdKey | shiftKey), label: "⇧⌘V")
     static let radial = Shortcut(key: UInt32(kVK_ANSI_V), modifiers: UInt32(optionKey | shiftKey), label: "⇧⌥V")
 
+    static let radialAlternate = Shortcut(key: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧V")
+
     init(key: UInt32, modifiers: UInt32, label: String) {
         self.key = key
         self.modifiers = modifiers
@@ -39,13 +41,14 @@ struct Shortcut: Codable, Equatable {
 @MainActor
 final class HotKeys {
     private var handler: EventHandlerRef?
-    private var keys: [UInt32: EventHotKeyRef] = [:]
+    private var handlerStatus: OSStatus = OSStatus(eventInternalErr)
+    private var keys: [UInt32: (shortcut: Shortcut, reference: EventHotKeyRef)] = [:]
     private let action: (UInt32) -> Void
 
     init(action: @escaping (UInt32) -> Void) {
         self.action = action
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+        handlerStatus = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
             guard let context else { return OSStatus(eventNotHandledErr) }
             var key = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
@@ -59,19 +62,24 @@ final class HotKeys {
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
 
-    func register(_ shortcut: Shortcut, id: UInt32) -> Bool {
-        guard handler != nil else { return false }
+    func register(_ shortcut: Shortcut, id: UInt32) -> OSStatus {
+        guard handlerStatus == noErr else { return handlerStatus }
+        if let current = keys[id], current.shortcut.key == shortcut.key,
+           current.shortcut.modifiers == shortcut.modifiers { return noErr }
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(shortcut.key, shortcut.modifiers,
                                          EventHotKeyID(signature: 0x434C4950, id: id),
-                                         GetApplicationEventTarget(), 0, &reference)
-        guard status == noErr, let reference else { return false }
-        if let old = keys.updateValue(reference, forKey: id) { UnregisterEventHotKey(old) }
-        return true
+                                         GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &reference)
+        guard status == noErr else { return status }
+        guard let reference else { return OSStatus(eventInternalErr) }
+        if let old = keys.updateValue((shortcut, reference), forKey: id) {
+            UnregisterEventHotKey(old.reference)
+        }
+        return noErr
     }
 
     deinit {
-        for reference in keys.values { UnregisterEventHotKey(reference) }
+        for key in keys.values { UnregisterEventHotKey(key.reference) }
         if let handler { RemoveEventHandler(handler) }
     }
 }

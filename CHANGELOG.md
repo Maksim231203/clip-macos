@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 · 2026-12-07
+
+- Added an explicit menu bar command to open the circular menu. Global shortcuts now report registration conflicts and try a fallback for the default circular shortcut.
+- Use screen coordinates for outside clicks on both panels, including events without an AppKit window.
+- Insert with one click or Enter into the verified original editable field. Copy to the clipboard when Accessibility access or a reliable destination is unavailable.
+- Keep the panel open when pinning or deleting entries.
+
 ## 1.0.0 · 2026-12-07
 
 - Added local clipboard history for plain text, code, links, images and file references.

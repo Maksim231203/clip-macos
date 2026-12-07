@@ -25,7 +25,7 @@ Download the zip from [Releases](https://github.com/Maksim231203/clip-macos/rele
 
 An ad hoc build has no Developer ID signature or Apple notarization. Gatekeeper can block downloaded copies. You can build and run a local copy from source while keeping macOS security settings enabled.
 
-Enable automatic paste in Clip’s Settings to grant Accessibility access through macOS. Without that permission, selecting Insert copies the entry to the clipboard for manual pasting.
+Click a row or press Return to paste into the original editable field. Enable automatic paste in Clip’s Settings to grant Accessibility access through macOS. If the original field cannot be verified or access is unavailable, Clip copies the entry for manual pasting.
 
 ## Keyboard shortcuts
 
@@ -38,6 +38,8 @@ Enable automatic paste in Clip’s Settings to grant Accessibility access throug
 | ⌘1–9 | Insert by position in the current list |
 | ⌘F | Focus history search |
 | Esc | Close the interface |
+
+If macOS rejects the default circular shortcut, Clip tries ⌃⌥⇧V and shows the active shortcut in Settings. You can also right-click the menu bar icon and choose Open circular menu.
 
 ## Build from source
 

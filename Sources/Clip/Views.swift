@@ -290,7 +290,7 @@ private struct HistoryRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Button {
-                controller.selection = entry.id
+                controller.paste(entry)
             } label: {
                 HStack(spacing: 11) {
                     if entry.kind == .photo {
@@ -321,7 +321,7 @@ private struct HistoryRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture(count: 2).onEnded { controller.paste(entry) })
+            .accessibilityAddTraits(selected ? .isSelected : [])
             if hovering {
                 icon(entry.pinned ? "pin.slash" : "pin", tr("Toggle pin", "Закрепить или открепить"), size: 23) {
                     controller.history.pin(entry.id)
@@ -423,7 +423,7 @@ private struct RadialView: View {
                 }
                 sector(3, entry?.pinned == true ? "pin.slash" : "pin",
                        entry?.pinned == true ? tr("Unpin", "Открепить") : tr("Pin", "Закрепить"), entry != nil) {
-                    if let entry { controller.history.pin(entry.id); controller.hide() }
+                    if let entry { controller.history.pin(entry.id) }
                 }
                 Button { controller.show(.history) } label: {
                     Image(systemName: "list.bullet.clipboard")
@@ -572,7 +572,7 @@ private struct SettingsView: View {
             }
             Spacer(minLength: 0)
             HStack {
-                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0")")
+                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1")")
                 Spacer()
                 if let address = Bundle.main.object(forInfoDictionaryKey: "ClipRepository") as? String,
                    let url = URL(string: address) {
