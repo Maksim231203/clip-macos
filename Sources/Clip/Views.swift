@@ -297,6 +297,7 @@ private struct HistoryRow: View {
     var alternatives: URL?
     var selected: Bool
     @State private var hovering = false
+    @State private var dragThumbnail: NSImage?
 
     private func relativeTime(at date: Date) -> String {
         if date.timeIntervalSince(entry.date) < 60 { return tr("Just now", "Только что") }
@@ -313,7 +314,7 @@ private struct HistoryRow: View {
             } label: {
                 HStack(spacing: 11) {
                     if entry.kind == .photo {
-                        Thumbnail(url: imageURL, alternatives: alternatives)
+                        Thumbnail(url: imageURL, alternatives: alternatives, didLoad: { dragThumbnail = $0 })
                             .frame(width: 51, height: 38)
                             .clipShape(RoundedRectangle(cornerRadius: 7))
                     } else {
@@ -336,11 +337,21 @@ private struct HistoryRow: View {
                         .foregroundStyle(muted)
                     }
                     Spacer(minLength: 0)
+                    if hovering {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(muted)
+                            .accessibilityHidden(true)
+                    } else if index < 9 {
+                        keycap("⌘\(index + 1)")
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            .overlay { DragSurface(controller: controller, entry: entry, thumbnail: dragThumbnail).accessibilityHidden(true) }
             if hovering {
                 icon(entry.pinned ? "pin.slash" : "pin", tr("Toggle pin", "Закрепить или открепить"), size: 23) {
                     controller.history.pin(entry.id)
@@ -349,8 +360,6 @@ private struct HistoryRow: View {
                     icon("square.and.pencil", tr("Edit", "Редактировать"), size: 23) { controller.beginEditing(entry) }
                 }
                 icon("trash", tr("Delete", "Удалить"), size: 23) { controller.delete(entry) }
-            } else if index < 9 {
-                keycap("⌘\(index + 1)")
             }
         }
         .padding(.horizontal, 9)
@@ -387,6 +396,7 @@ private actor ThumbnailLoader {
 private struct Thumbnail: View {
     var url: URL
     var alternatives: URL?
+    var didLoad: ((NSImage?) -> Void)? = nil
     @State private var image: NSImage?
 
     var body: some View {
@@ -402,9 +412,11 @@ private struct Thumbnail: View {
         .accessibilityHidden(true)
         .task(id: url) {
             image = nil
+            didLoad?(nil)
             let thumbnail = await ThumbnailLoader.shared.load(url, alternatives: alternatives)
             guard !Task.isCancelled else { return }
             if let thumbnail { image = NSImage(cgImage: thumbnail, size: .zero) }
+            didLoad?(image)
             ClipboardImage.log.debug("thumbnail_completed success=\(thumbnail != nil)")
         }
     }
@@ -430,6 +442,8 @@ private struct RadialView: View {
     @ObservedObject var controller: ClipController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: Int?
+    @State private var dragThumbnail: NSImage?
+    @State private var hoveringPreview = false
     private let wheelSize: CGFloat = 194
 
     var body: some View {
@@ -482,25 +496,44 @@ private struct RadialView: View {
             }
 
             HStack(spacing: 10) {
-                Group {
-                    if let entry, entry.kind == .photo {
-                        Thumbnail(url: controller.history.imageURL(for: entry),
-                                  alternatives: controller.history.previewAlternatives(for: entry))
-                    } else {
-                        Image(systemName: entry?.kind.symbol ?? "clipboard")
-                            .font(.system(size: 14))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(cream.opacity(0.06))
+                HStack(spacing: 10) {
+                    Group {
+                        if let entry, entry.kind == .photo {
+                            Thumbnail(url: controller.history.imageURL(for: entry),
+                                      alternatives: controller.history.previewAlternatives(for: entry),
+                                      didLoad: { dragThumbnail = $0 })
+                        } else {
+                            Image(systemName: entry?.kind.symbol ?? "clipboard")
+                                .font(.system(size: 14))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(cream.opacity(0.06))
+                        }
+                    }
+                    .frame(width: 31, height: 29)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Text(entry?.title ?? tr("Clipboard history is empty", "История буфера пуста"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(entry == nil ? muted : cream)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                    Spacer(minLength: 2)
+                    if hoveringPreview && entry != nil {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(muted)
+                            .accessibilityHidden(true)
                     }
                 }
-                .frame(width: 31, height: 29)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                Text(entry?.title ?? tr("Clipboard history is empty", "История буфера пуста"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(entry == nil ? muted : cream)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                Spacer(minLength: 2)
+                .frame(height: 39)
+                .contentShape(Rectangle())
+                .onHover { hoveringPreview = $0 }
+                .overlay {
+                    if let entry {
+                        DragSurface(controller: controller, entry: entry,
+                                    thumbnail: entry.kind == .photo ? dragThumbnail : nil, onClick: false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 Button {
                     if let entry { controller.paste(entry) }
                 } label: {
@@ -607,7 +640,7 @@ private struct SettingsView: View {
             }
             Spacer(minLength: 0)
             HStack {
-                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.3")")
+                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.4")")
                 Spacer()
                 if let address = Bundle.main.object(forInfoDictionaryKey: "ClipRepository") as? String,
                    let url = URL(string: address) {

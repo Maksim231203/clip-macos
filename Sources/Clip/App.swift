@@ -189,6 +189,8 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     private var scrollTime: TimeInterval = 0
     private var visibilityGeneration = 0
     private var shownAt: TimeInterval = 0
+    private let dragExports = DragExports()
+    private var dragInProgress = false
     private static let mouseDownEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
 
     var filtered: [ClipEntry] {
@@ -206,6 +208,10 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        dragExports.cleanExpired()
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dragExports.cleanExpired() }
+        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = NSImage(named: "MenuIcon") ?? NSImage(systemSymbolName: "list.bullet.clipboard", accessibilityDescription: "Clip")
@@ -287,6 +293,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
     func toggle(_ mode: Surface) {
+        guard !dragInProgress else { return }
         if mode == .radial { ClipDiagnostics.event("RADIAL_TOGGLE", "alreadyShown=\(shown && surface == .radial)") }
         if shown && surface == mode { hide() } else { show(mode) }
     }
@@ -343,7 +350,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func hide(immediately: Bool = false) {
-        guard shown else { return }
+        guard shown, !dragInProgress else { return }
         if surface == .radial { ClipDiagnostics.event("RADIAL_HIDDEN") }
         visibilityGeneration += 1
         let generation = visibilityGeneration
@@ -370,7 +377,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func dismissIfOutside(_ event: NSEvent) {
-        guard shown, event.timestamp >= shownAt else { return }
+        guard shown, !dragInProgress, event.timestamp >= shownAt else { return }
         // Window-backed events use window coordinates. Windowless events already use screen coordinates.
         let location = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
         if panel.frame.contains(location) { return }
@@ -380,7 +387,7 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
-        guard shown else { return event }
+        guard shown, !dragInProgress else { return event }
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             dismissIfOutside(event)
@@ -455,8 +462,34 @@ final class ClipController: NSObject, NSApplicationDelegate, ObservableObject {
         return target
     }
 
+    func prepareDrag(_ entry: ClipEntry) -> DragPayload? {
+        guard shown, !dragInProgress else { return nil }
+        guard let payload = dragExports.prepare(entry, history: history) else {
+            notice = tr("This item is unavailable for dragging.", "Эта запись недоступна для перетаскивания.")
+            return nil
+        }
+        visibilityGeneration += 1
+        dragInProgress = true
+        ClipDiagnostics.event("DRAG_STARTED", "items=\(payload.writers.count)")
+        return payload
+    }
+
+    func finishDrag(exportedFile: URL?, accepted: Bool) {
+        dragExports.finish(exportedFile)
+        guard dragInProgress else { return }
+        dragInProgress = false
+        ClipDiagnostics.event(accepted ? "DRAG_ACCEPTED" : "DRAG_CANCELLED")
+        if accepted {
+            hide()
+        } else if shown {
+            shownAt = ProcessInfo.processInfo.systemUptime
+            panel.orderFrontRegardless()
+            panel.makeKey()
+        }
+    }
+
     func paste(_ entry: ClipEntry) {
-        guard shown else { return }
+        guard shown, !dragInProgress else { return }
         ClipDiagnostics.event("PASTE_REQUESTED")
         guard history.write(entry) else {
             showFeedback(tr("Couldn't copy the item.", "Не удалось скопировать запись."))

@@ -29,6 +29,8 @@ struct HistoryTests {
         try await suite.testRepresentations()
         try await suite.testStorageAndLegacyCompatibility()
         print("PASS limits, corrupted image fallback and legacy compatibility")
+        try await suite.testDragRepresentations()
+        print("PASS drag payloads, original bytes, file grouping, clipboard isolation and export cleanup")
     }
     func testClassificationAndExclusions() throws {
         try equal(Kind.classify("https://example.test/a"), .link)
@@ -332,6 +334,98 @@ struct HistoryTests {
             try equal(entry.pinned, true)
             try equal(reloaded.write(entry), true)
             try equal(board.data(forType: .png), png)
+        }
+    }
+
+
+    @MainActor
+    func testDragRepresentations() async throws {
+        try await isolated { history, board, folder in
+            let root = folder.appending(path: "drag-exports", directoryHint: .isDirectory)
+            let exports = DragExports(root: root)
+            let imageTypes: [(String, UTType)] = [
+                ("png", .png), ("jpeg", .jpeg), ("heic", .heic), ("tiff", .tiff),
+                ("webp", .webP), ("gif", .gif), ("bmp", .bmp)
+            ]
+            for (ext, type) in imageTypes + [("svg", .svg)] {
+                let bytes = ext == "svg"
+                    ? Data(#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>"#.utf8)
+                    : try fixture(ext)
+                await copy([(type.identifier, bytes)], to: board, history: history)
+                let entry = try unwrap(history.entries.first)
+                let clipboardCount = NSPasteboard.general.changeCount
+                let isolatedCount = board.changeCount
+                let payload = try unwrap(exports.prepare(entry, history: history))
+                let item = try unwrap(payload.writers.first as? NSPasteboardItem)
+                let file = try unwrap(payload.exportedFile)
+                try equal(payload.writers.count, 1)
+                try equal(NSPasteboard.general.changeCount, clipboardCount)
+                try equal(board.changeCount, isolatedCount)
+                try equal(item.data(forType: .init(type.identifier)), bytes)
+                try equal(item.string(forType: .fileURL), file.absoluteString)
+                try equal(file.pathExtension, type.preferredFilenameExtension)
+                try equal(try Data(contentsOf: file), bytes)
+                try equal(file == history.imageURL(for: entry), false)
+
+                let future = Date().addingTimeInterval(48 * 3600)
+                exports.cleanExpired(now: future)
+                try equal(FileManager.default.fileExists(atPath: file.path), true)
+                exports.finish(file)
+                try equal(FileManager.default.fileExists(atPath: file.path), true)
+                exports.cleanExpired(now: future)
+                try equal(FileManager.default.fileExists(atPath: file.path), false)
+                try equal(FileManager.default.fileExists(atPath: history.imageURL(for: entry).path), true)
+            }
+
+            let url = "https://example.test/clip?q=104"
+            let rtf = Data(#"{\rtf1\ansi \b Drag}"#.utf8)
+            let html = Data("<b>Drag</b>".utf8)
+            await copy([("public.utf8-plain-text", Data(url.utf8)), ("public.rtf", rtf), ("public.html", html)],
+                       to: board, history: history)
+            let link = try unwrap(history.entries.first)
+            let linkDrag = try unwrap(exports.prepare(link, history: history))
+            let linkItem = try unwrap(linkDrag.writers.first as? NSPasteboardItem)
+            try equal(linkItem.string(forType: .URL), url)
+            try equal(linkItem.data(forType: .init("public.rtf")), rtf)
+            try equal(linkItem.data(forType: .init("public.html")), html)
+            try equal(linkDrag.exportedFile, nil)
+
+            let text = "Код 🧪\nстрока"
+            await copy([("public.utf8-plain-text", Data(text.utf8))], to: board, history: history)
+            let textEntry = try unwrap(history.entries.first)
+            let textDrag = try unwrap(exports.prepare(textEntry, history: history))
+            try equal((textDrag.writers.first as? NSPasteboardItem)?.string(forType: .string), text)
+
+            let source = folder.appending(path: "original.pdf")
+            let directory = folder.appending(path: "original-folder", directoryHint: .isDirectory)
+            let sourceData = Data("%PDF-1.4 fixture".utf8)
+            try sourceData.write(to: source)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            board.clearContents()
+            board.writeObjects([source as NSURL, directory as NSURL])
+            await history.poll()?.value
+            let files = try unwrap(history.entries.first)
+            let batch = try unwrap(exports.prepare(files, history: history))
+            try equal(batch.writers.count, 2)
+            try equal(batch.writers.compactMap { ($0 as? NSURL)?.path }, [source.path, directory.path])
+            try equal(batch.exportedFile, nil)
+            try equal(try Data(contentsOf: source), sourceData)
+            try equal(FileManager.default.fileExists(atPath: directory.path), true)
+            let reloaded = History(folder: folder, pasteboard: board)
+            try equal(reloaded.entries, history.entries)
+            try FileManager.default.removeItem(at: source)
+            try equal(exports.prepare(files, history: history) == nil, true)
+
+            // Startup cleanup only touches old, app-owned export directories.
+            let unrelated = root.appending(path: "marker", directoryHint: .isDirectory)
+            let expired = root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: expired, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -48 * 3600)],
+                                                  ofItemAtPath: expired.path)
+            DragExports(root: root).cleanExpired()
+            try equal(FileManager.default.fileExists(atPath: expired.path), false)
+            try equal(FileManager.default.fileExists(atPath: unrelated.path), true)
         }
     }
 

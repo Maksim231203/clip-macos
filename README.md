@@ -41,6 +41,10 @@ Click a row or press Return to paste into the original editable field. Enable au
 
 You can also right-click or Control-click the menu bar icon and choose Open circular menu. After rebuilding an ad hoc copy, check that macOS still grants Accessibility access to the copy you run.
 
+## Drag and drop
+
+Drag the body of a history row or the preview capsule under the circular menu into a compatible app. A click on a history row still pastes. CLIP offers copy operations and leaves the system clipboard as it was. Dropped files and folders are passed by reference as separate items. Images include their original data and can also include a temporary file with the matching extension. Temporary exports are retained for 24 hours after the drag and cleaned up periodically and at startup. Recipient apps decide which formats they accept. Dragging works without granting CLIP Accessibility access.
+
 ## Build from source
 
 Use Swift 6 with the macOS 26 SDK from Xcode 26 or compatible Command Line Tools.

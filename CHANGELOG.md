@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 · 2026-12-07
+
+- Drag items from history and the circular preview into compatible apps using native macOS drag sessions.
+- Preserve text, link and image representations, and copy multiple file references as separate items in a single session.
+- Keep an image file alternative available for 24 hours after a drag so recipients can load it asynchronously.
+- Close the panel when a recipient accepts a drop and keep it open when the drag is cancelled.
+
 ## 1.0.3 · 2026-12-07
 
 - Capture images by their system type, including HEIC, HEIF, WebP, GIF, BMP and SVG. Preserve the source data and supported alternatives.

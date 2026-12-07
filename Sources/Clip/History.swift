@@ -514,17 +514,17 @@ final class History: ObservableObject {
         }
     }
 
-    func write(_ entry: ClipEntry) -> Bool {
+    func pasteboardWriters(for entry: ClipEntry) -> [any NSPasteboardWriting]? {
         let objects: [any NSPasteboardWriting]
         if let id = entry.payloadID {
             guard let data = try? Data(contentsOf: payloadURL(id), options: .mappedIfSafe),
-                  let groups = try? PropertyListDecoder().decode([[Representation]].self, from: data) else { return false }
+                  let groups = try? PropertyListDecoder().decode([[Representation]].self, from: data) else { return nil }
             var restored: [NSPasteboardItem] = []
             for group in groups {
                 let item = NSPasteboardItem()
                 for representation in group {
                     guard let data = representation.data ?? (try? Data(contentsOf: imageURL(id), options: .mappedIfSafe)),
-                          item.setData(data, forType: .init(representation.type)) else { return false }
+                          item.setData(data, forType: .init(representation.type)) else { return nil }
                 }
                 restored.append(item)
             }
@@ -533,21 +533,25 @@ final class History: ObservableObject {
             switch entry.kind {
             case .photo:
                 guard let type = entry.imageType,
-                      let data = try? Data(contentsOf: imageURL(entry.id), options: .mappedIfSafe) else { return false }
+                      let data = try? Data(contentsOf: imageURL(entry.id), options: .mappedIfSafe) else { return nil }
                 let item = NSPasteboardItem()
-                guard item.setData(data, forType: .init(type)) else { return false }
+                guard item.setData(data, forType: .init(type)) else { return nil }
                 objects = [item]
             case .files:
                 guard !entry.files.isEmpty, entry.files.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
                     ClipboardImage.log.notice("restore_failed reason=missing_file")
-                    return false
+                    return nil
                 }
                 objects = entry.files.map { $0 as NSURL }
             default:
                 objects = [entry.value as NSString]
             }
         }
-        guard !objects.isEmpty else { return false }
+        return objects.isEmpty ? nil : objects
+    }
+
+    func write(_ entry: ClipEntry) -> Bool {
+        guard let objects = pasteboardWriters(for: entry) else { return false }
         pasteboard.clearContents()
         let success = pasteboard.writeObjects(objects)
         seen = pasteboard.changeCount

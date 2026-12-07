@@ -12,6 +12,10 @@
 		000000000000000000000020 = { isa = PBXBuildFile; fileRef = 000000000000000000000016; };
 		000000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		000000000000000000000021 = { isa = PBXBuildFile; fileRef = 000000000000000000000017; };
+		000000000000000000000018 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DragPayload.swift; sourceTree = "<group>"; };
+		000000000000000000000022 = { isa = PBXBuildFile; fileRef = 000000000000000000000018; };
+		000000000000000000000019 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DragSurface.swift; sourceTree = "<group>"; };
+		000000000000000000000023 = { isa = PBXBuildFile; fileRef = 000000000000000000000019; };
 		000000000000000000000028 = { isa = PBXFileReference; lastKnownFileType = image.icns; path = "AppIcon.icns"; sourceTree = "<group>"; };
 		000000000000000000000032 = { isa = PBXBuildFile; fileRef = 000000000000000000000028; };
 		000000000000000000000029 = { isa = PBXFileReference; lastKnownFileType = image.png; path = "MenuIcon.png"; sourceTree = "<group>"; };
@@ -21,10 +25,10 @@
 		00000000000000000000002B = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
 		000000000000000000000002 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Clip.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000003 = { isa = PBXGroup; children = (000000000000000000000004, 000000000000000000000005, 000000000000000000000006, ); sourceTree = "<group>"; };
-		000000000000000000000004 = { isa = PBXGroup; children = (000000000000000000000014, 000000000000000000000015, 000000000000000000000016, 000000000000000000000017, ); name = Sources; path = Sources/Clip; sourceTree = "<group>"; };
+		000000000000000000000004 = { isa = PBXGroup; children = (000000000000000000000014, 000000000000000000000015, 000000000000000000000016, 000000000000000000000017, 000000000000000000000018, 000000000000000000000019, ); name = Sources; path = Sources/Clip; sourceTree = "<group>"; };
 		000000000000000000000005 = { isa = PBXGroup; children = (000000000000000000000028, 000000000000000000000029, 00000000000000000000002A, 00000000000000000000002B, ); path = Resources; sourceTree = "<group>"; };
 		000000000000000000000006 = { isa = PBXGroup; children = (000000000000000000000002, ); name = Products; sourceTree = "<group>"; };
-		000000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000001E, 00000000000000000000001F, 000000000000000000000020, 000000000000000000000021, ); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000001E, 00000000000000000000001F, 000000000000000000000020, 000000000000000000000021, 000000000000000000000022, 000000000000000000000023, ); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000008 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000032, 000000000000000000000033, 000000000000000000000034, ); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000009 = { isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000000D; buildPhases = (000000000000000000000007, 000000000000000000000008, ); buildRules = (); dependencies = (); name = Clip; productName = Clip; productReference = 000000000000000000000002; productType = "com.apple.product-type.application"; };
 		000000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 2600; }; buildConfigurationList = 00000000000000000000000C; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, ru, Base); mainGroup = 000000000000000000000003; productRefGroup = 000000000000000000000006; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000009, ); };
