@@ -1,0 +1,39 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		000000000000000000000014 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		00000000000000000000001E = { isa = PBXBuildFile; fileRef = 000000000000000000000014; };
+		000000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = History.swift; sourceTree = "<group>"; };
+		00000000000000000000001F = { isa = PBXBuildFile; fileRef = 000000000000000000000015; };
+		000000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
+		000000000000000000000020 = { isa = PBXBuildFile; fileRef = 000000000000000000000016; };
+		000000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
+		000000000000000000000021 = { isa = PBXBuildFile; fileRef = 000000000000000000000017; };
+		000000000000000000000028 = { isa = PBXFileReference; lastKnownFileType = image.icns; path = "AppIcon.icns"; sourceTree = "<group>"; };
+		000000000000000000000032 = { isa = PBXBuildFile; fileRef = 000000000000000000000028; };
+		000000000000000000000029 = { isa = PBXFileReference; lastKnownFileType = image.png; path = "MenuIcon.png"; sourceTree = "<group>"; };
+		000000000000000000000033 = { isa = PBXBuildFile; fileRef = 000000000000000000000029; };
+		00000000000000000000002A = { isa = PBXFileReference; lastKnownFileType = image.png; path = "MenuIcon@2x.png"; sourceTree = "<group>"; };
+		000000000000000000000034 = { isa = PBXBuildFile; fileRef = 00000000000000000000002A; };
+		00000000000000000000002B = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
+		000000000000000000000002 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Clip.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000003 = { isa = PBXGroup; children = (000000000000000000000004, 000000000000000000000005, 000000000000000000000006, ); sourceTree = "<group>"; };
+		000000000000000000000004 = { isa = PBXGroup; children = (000000000000000000000014, 000000000000000000000015, 000000000000000000000016, 000000000000000000000017, ); name = Sources; path = Sources/Clip; sourceTree = "<group>"; };
+		000000000000000000000005 = { isa = PBXGroup; children = (000000000000000000000028, 000000000000000000000029, 00000000000000000000002A, 00000000000000000000002B, ); path = Resources; sourceTree = "<group>"; };
+		000000000000000000000006 = { isa = PBXGroup; children = (000000000000000000000002, ); name = Products; sourceTree = "<group>"; };
+		000000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000001E, 00000000000000000000001F, 000000000000000000000020, 000000000000000000000021, ); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000008 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000032, 000000000000000000000033, 000000000000000000000034, ); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000009 = { isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000000D; buildPhases = (000000000000000000000007, 000000000000000000000008, ); buildRules = (); dependencies = (); name = Clip; productName = Clip; productReference = 000000000000000000000002; productType = "com.apple.product-type.application"; };
+		000000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 2600; }; buildConfigurationList = 00000000000000000000000C; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, ru, Base); mainGroup = 000000000000000000000003; productRefGroup = 000000000000000000000006; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000009, ); };
+		00000000000000000000000E = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; };
+		00000000000000000000000F = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-O";  }; };
+		000000000000000000000010 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Automatic; ENABLE_HARDENED_RUNTIME = YES; INFOPLIST_FILE = Resources/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = io.github.maksim231203.clip; PRODUCT_NAME = Clip; }; };
+		000000000000000000000011 = { isa = XCBuildConfiguration; name = Release; buildSettings = { CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Automatic; ENABLE_HARDENED_RUNTIME = YES; INFOPLIST_FILE = Resources/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = io.github.maksim231203.clip; PRODUCT_NAME = Clip; }; };
+		00000000000000000000000C = { isa = XCConfigurationList; buildConfigurations = (00000000000000000000000E, 00000000000000000000000F, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		00000000000000000000000D = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000010, 000000000000000000000011, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = 000000000000000000000001;
+}
