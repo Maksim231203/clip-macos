@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3 · 2026-12-07
+
+- Capture images by their system type, including HEIC, HEIF, WebP, GIF, BMP and SVG. Preserve the source data and supported alternatives.
+- Show proportional, lazy image previews in both panels. Keep Finder copies as file references.
+- Preserve supported plain text, HTML, RTF and link representations together. Read existing histories and cap new clipboard payload storage.
+
 ## 1.0.2 · 2026-12-07
 
 - Changed the default circular shortcut to ⌃⌥V and migrated the previous standard binding. The status icon opens the circular menu on right-click or Control-click.

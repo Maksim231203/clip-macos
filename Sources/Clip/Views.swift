@@ -246,7 +246,7 @@ private struct HistoryView: View {
                         LazyVStack(spacing: 4) {
                             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                                 HistoryRow(controller: controller, entry: entry, index: index,
-                                           imageURL: history.imageURL(entry.id), selected: selected?.id == entry.id)
+                                           imageURL: history.imageURL(for: entry), alternatives: history.previewAlternatives(for: entry), selected: selected?.id == entry.id)
                                     .id(entry.id)
                             }
                         }
@@ -263,10 +263,10 @@ private struct HistoryView: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            if history.storageError || !controller.notice.isEmpty {
-                Label(history.storageError ? tr("Could not save local history", "Не удалось сохранить историю")
-                      : controller.notice, systemImage: "exclamationmark.circle")
-                    .lineLimit(1)
+            if history.storageError || history.captureWarning != nil || !controller.notice.isEmpty {
+                let message = history.storageError ? tr("Could not save local history", "Не удалось сохранить историю")
+                    : history.captureWarning ?? controller.notice
+                Label(message, systemImage: "exclamationmark.circle").lineLimit(1).help(message)
             } else {
                 hint("↑↓", tr("Navigate", "Навигация"))
                 hint("↵", tr("Insert", "Вставить"))
@@ -294,6 +294,7 @@ private struct HistoryRow: View {
     var entry: ClipEntry
     var index: Int
     var imageURL: URL
+    var alternatives: URL?
     var selected: Bool
     @State private var hovering = false
 
@@ -312,7 +313,7 @@ private struct HistoryRow: View {
             } label: {
                 HStack(spacing: 11) {
                     if entry.kind == .photo {
-                        Thumbnail(url: imageURL)
+                        Thumbnail(url: imageURL, alternatives: alternatives)
                             .frame(width: 51, height: 38)
                             .clipShape(RoundedRectangle(cornerRadius: 7))
                     } else {
@@ -374,30 +375,37 @@ private struct HistoryRow: View {
     }
 }
 
+private actor ThumbnailLoader {
+    static let shared = ThumbnailLoader()
+
+    func load(_ url: URL, alternatives: URL?) -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        return ClipboardImage.thumbnail(at: url, alternatives: alternatives)
+    }
+}
+
 private struct Thumbnail: View {
     var url: URL
+    var alternatives: URL?
     @State private var image: NSImage?
 
     var body: some View {
-        GeometryReader { proxy in
+        Group {
             if let image {
-                Image(nsImage: image).resizable().scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                Image(nsImage: image).resizable().scaledToFit()
             } else {
                 Image(systemName: "photo").frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(cream.opacity(0.07))
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(cream.opacity(0.07))
+        .accessibilityHidden(true)
         .task(id: url) {
-            image = await Task.detached(priority: .utility) {
-                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 128
-                      ] as CFDictionary) else { return nil as NSImage? }
-                return NSImage(cgImage: thumbnail, size: .zero)
-            }.value
+            image = nil
+            let thumbnail = await ThumbnailLoader.shared.load(url, alternatives: alternatives)
+            guard !Task.isCancelled else { return }
+            if let thumbnail { image = NSImage(cgImage: thumbnail, size: .zero) }
+            ClipboardImage.log.debug("thumbnail_completed success=\(thumbnail != nil)")
         }
     }
 }
@@ -474,10 +482,19 @@ private struct RadialView: View {
             }
 
             HStack(spacing: 10) {
-                Image(systemName: entry?.kind.symbol ?? "clipboard")
-                    .font(.system(size: 14))
-                    .frame(width: 31, height: 29)
-                    .background(cream.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                Group {
+                    if let entry, entry.kind == .photo {
+                        Thumbnail(url: controller.history.imageURL(for: entry),
+                                  alternatives: controller.history.previewAlternatives(for: entry))
+                    } else {
+                        Image(systemName: entry?.kind.symbol ?? "clipboard")
+                            .font(.system(size: 14))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(cream.opacity(0.06))
+                    }
+                }
+                .frame(width: 31, height: 29)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
                 Text(entry?.title ?? tr("Clipboard history is empty", "История буфера пуста"))
                     .font(.system(size: 12))
                     .foregroundStyle(entry == nil ? muted : cream)
@@ -590,7 +607,7 @@ private struct SettingsView: View {
             }
             Spacer(minLength: 0)
             HStack {
-                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.2")")
+                Text("Clip. \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.3")")
                 Spacer()
                 if let address = Bundle.main.object(forInfoDictionaryKey: "ClipRepository") as? String,
                    let url = URL(string: address) {
