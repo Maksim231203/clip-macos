@@ -25,7 +25,9 @@ CLIP. is a free, open-source clipboard manager for the macOS menu bar. Find some
 
 ## Installation
 
-The public release is pending. To try the app now, [build it from source](#build-from-source), move `Clip.app` to Applications, and launch it. Right-click the menu bar icon for Settings, capture controls and Quit.
+[![Download CLIP](https://img.shields.io/badge/Download_CLIP-Apple_Silicon-681C3D)](https://github.com/bymaksim/clip-macos/releases/download/v1.0.4/Clip-1.0.4-arm64.zip)
+
+Download the ZIP above, extract it, and move `Clip.app` to Applications. See the [release notes](https://github.com/bymaksim/clip-macos/releases/tag/v1.0.4) for Gatekeeper and Accessibility instructions.
 
 An ad hoc build has no Developer ID signature or Apple notarization. Gatekeeper can block downloaded copies. You can build and run a local copy from source while keeping macOS security settings enabled.
 
