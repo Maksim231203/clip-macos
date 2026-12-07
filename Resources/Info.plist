@@ -16,6 +16,6 @@
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>ClipRepository</key><string>https://github.com/Maksim231203/clip-macos</string>
+    <key>ClipRepository</key><string>https://github.com/bymaksim/clip-macos</string>
 </dict>
 </plist>
