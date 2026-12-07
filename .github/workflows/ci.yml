@@ -1,0 +1,17 @@
+name: macOS
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: ./scripts/test.sh
+      - run: xcodebuild -project Clip.xcodeproj -scheme Clip -configuration Release -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+      - run: ./scripts/build-app.sh
